@@ -1,0 +1,6 @@
+{
+  "name": "Chatbot AI",
+  "description": "A clean, responsive single-page AI assistant built with HTML5, CSS3, vanilla JavaScript, and the Google Gemini API.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
