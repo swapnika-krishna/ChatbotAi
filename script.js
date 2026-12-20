@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Chatbot AI — Vanilla JavaScript Frontend
+   ChatPilot — Vanilla JavaScript Frontend
    Communicates with the Express backend (/api/chat) backed by Gemini API.
    ========================================================================== */
 
@@ -263,16 +263,16 @@
       } else if (match[5]) {
         const strong = document.createElement("strong");
         const em = document.createElement("em");
-        em.textContent = match[6];
+        appendInlineMarkdown(em, match[6]);
         strong.appendChild(em);
         container.appendChild(strong);
       } else if (match[7] || match[9]) {
         const strong = document.createElement("strong");
-        strong.textContent = match[8] || match[10];
+        appendInlineMarkdown(strong, match[8] || match[10]);
         container.appendChild(strong);
       } else if (match[11] || match[13]) {
         const em = document.createElement("em");
-        em.textContent = match[12] || match[14];
+        appendInlineMarkdown(em, match[12] || match[14]);
         container.appendChild(em);
       }
 
@@ -453,12 +453,17 @@
         continue;
       }
 
-      // Unordered list
-      if (/^[-*+]\s+/.test(line)) {
+      // Unordered list (supports indented sub-items)
+      if (/^\s*[-*+]\s+/.test(line)) {
         const ul = document.createElement("ul");
-        while (i < lines.length && /^[-*+]\s+/.test(lines[i])) {
+        while (i < lines.length && /^\s*[-*+]\s+/.test(lines[i])) {
+          const itemMatch = lines[i].match(/^(\s*)[-*+]\s+(.*)$/);
           const li = document.createElement("li");
-          appendInlineMarkdown(li, lines[i].replace(/^[-*+]\s+/, ""));
+          const indentSpaces = itemMatch ? itemMatch[1].replace(/\t/g, "  ").length : 0;
+          if (indentSpaces >= 2) {
+            li.className = "list-nested";
+          }
+          appendInlineMarkdown(li, itemMatch ? itemMatch[2] : lines[i]);
           ul.appendChild(li);
           i++;
         }
@@ -466,12 +471,17 @@
         continue;
       }
 
-      // Ordered list
-      if (/^\d+\.\s+/.test(line)) {
+      // Ordered list (supports indented sub-items)
+      if (/^\s*\d+\.\s+/.test(line)) {
         const ol = document.createElement("ol");
-        while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
+        while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+          const itemMatch = lines[i].match(/^(\s*)\d+\.\s+(.*)$/);
           const li = document.createElement("li");
-          appendInlineMarkdown(li, lines[i].replace(/^\d+\.\s+/, ""));
+          const indentSpaces = itemMatch ? itemMatch[1].replace(/\t/g, "  ").length : 0;
+          if (indentSpaces >= 2) {
+            li.className = "list-nested";
+          }
+          appendInlineMarkdown(li, itemMatch ? itemMatch[2] : lines[i]);
           ol.appendChild(li);
           i++;
         }
@@ -486,10 +496,11 @@
         lines[i].trim() &&
         !/^```/.test(lines[i]) &&
         !/^(#{1,4})\s+/.test(lines[i]) &&
-        !/^[-*+]\s+/.test(lines[i]) &&
-        !/^\d+\.\s+/.test(lines[i]) &&
+        !/^\s*[-*+]\s+/.test(lines[i]) &&
+        !/^\s*\d+\.\s+/.test(lines[i]) &&
         !/^>\s?/.test(lines[i]) &&
-        !/^(\*{3,}|-{3,}|_{3,})\s*$/.test(lines[i].trim())
+        !/^(\*{3,}|-{3,}|_{3,})\s*$/.test(lines[i].trim()) &&
+        !(lines[i].includes("|") && i + 1 < lines.length && isTableDivider(lines[i + 1]))
       ) {
         paragraphLines.push(lines[i]);
         i++;
@@ -508,6 +519,209 @@
   }
 
   /* ------------------------------------------------------------------------
+     Action Icons & Clipboard Helpers
+     ------------------------------------------------------------------------ */
+
+  function createCopyIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    const rect = document.createElementNS(SVG_NS, "rect");
+    rect.setAttribute("x", "9");
+    rect.setAttribute("y", "9");
+    rect.setAttribute("width", "13");
+    rect.setAttribute("height", "13");
+    rect.setAttribute("rx", "2");
+    rect.setAttribute("ry", "2");
+
+    const path = document.createElementNS(SVG_NS, "path");
+    path.setAttribute("d", "M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1");
+
+    svg.appendChild(rect);
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createCheckIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "2.1");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    const path = document.createElementNS(SVG_NS, "polyline");
+    path.setAttribute("points", "20 6 9 17 4 12");
+
+    svg.appendChild(path);
+    return svg;
+  }
+
+  function createEditIcon() {
+    const svg = document.createElementNS(SVG_NS, "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("fill", "none");
+    svg.setAttribute("stroke", "currentColor");
+    svg.setAttribute("stroke-width", "1.8");
+    svg.setAttribute("stroke-linecap", "round");
+    svg.setAttribute("stroke-linejoin", "round");
+    svg.setAttribute("aria-hidden", "true");
+
+    const path1 = document.createElementNS(SVG_NS, "path");
+    path1.setAttribute("d", "M12 20h9");
+    const path2 = document.createElementNS(SVG_NS, "path");
+    path2.setAttribute(
+      "d",
+      "M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"
+    );
+
+    svg.appendChild(path1);
+    svg.appendChild(path2);
+    return svg;
+  }
+
+  async function copyContentToClipboard(plainText, htmlText) {
+    // Prefer ClipboardItem when formatted HTML is available so Docs/Word/Notion keep formatting
+    if (
+      htmlText &&
+      navigator.clipboard &&
+      typeof navigator.clipboard.write === "function" &&
+      typeof window.ClipboardItem === "function"
+    ) {
+      try {
+        const item = new window.ClipboardItem({
+          "text/plain": new Blob([plainText], { type: "text/plain" }),
+          "text/html": new Blob([htmlText], { type: "text/html" }),
+        });
+        await navigator.clipboard.write([item]);
+        return true;
+      } catch (_err) {
+        // Fall through to plain-text copy
+      }
+    }
+
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+      try {
+        await navigator.clipboard.writeText(plainText);
+        return true;
+      } catch (_err) {
+        // Fall through to legacy textarea copy
+      }
+    }
+
+    const temp = document.createElement("textarea");
+    temp.value = plainText;
+    temp.setAttribute("readonly", "");
+    temp.style.position = "fixed";
+    temp.style.opacity = "0";
+    temp.style.pointerEvents = "none";
+    document.body.appendChild(temp);
+    temp.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } catch (_execErr) {
+      ok = false;
+    }
+    document.body.removeChild(temp);
+    return ok;
+  }
+
+  function buildCleanHtmlForCopy(bubbleEl) {
+    const clone = bubbleEl.cloneNode(true);
+    // Remove interactive "Copy" buttons inside code blocks before exporting HTML
+    clone.querySelectorAll(".copy-btn").forEach((btn) => btn.remove());
+    return clone.innerHTML;
+  }
+
+  function setCopiedFeedback(button, resetTimerRef, labelText) {
+    if (resetTimerRef.id) {
+      clearTimeout(resetTimerRef.id);
+    }
+    button.classList.add("is-copied");
+    button.textContent = "";
+    button.appendChild(createCheckIcon());
+    const span = document.createElement("span");
+    span.textContent = "Copied!";
+    button.appendChild(span);
+
+    resetTimerRef.id = setTimeout(() => {
+      button.classList.remove("is-copied");
+      button.textContent = "";
+      button.appendChild(createCopyIcon());
+      if (labelText) {
+        const defaultSpan = document.createElement("span");
+        defaultSpan.textContent = labelText;
+        button.appendChild(defaultSpan);
+      }
+      resetTimerRef.id = null;
+    }, 1800);
+  }
+
+  function createCopyActionButton(getContent, ariaLabel, visibleLabel) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "action-btn";
+    btn.setAttribute("aria-label", ariaLabel);
+    btn.setAttribute("title", ariaLabel);
+
+    btn.appendChild(createCopyIcon());
+    if (visibleLabel) {
+      const span = document.createElement("span");
+      span.textContent = visibleLabel;
+      btn.appendChild(span);
+    }
+
+    const resetTimerRef = { id: null };
+
+    btn.addEventListener("click", async () => {
+      const content = getContent();
+      if (!content || !content.plainText) return;
+      const success = await copyContentToClipboard(
+        content.plainText,
+        content.htmlText
+      );
+      if (success) {
+        setCopiedFeedback(btn, resetTimerRef, visibleLabel);
+      }
+    });
+
+    return btn;
+  }
+
+  function createEditActionButton(promptText) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "action-btn";
+    btn.setAttribute("aria-label", "Edit prompt");
+    btn.setAttribute("title", "Edit prompt");
+    btn.appendChild(createEditIcon());
+    const span = document.createElement("span");
+    span.textContent = "Edit";
+    btn.appendChild(span);
+
+    btn.addEventListener("click", () => {
+      // Restore original prompt into the input box without removing existing messages
+      messageInput.value = promptText;
+      resizeInput();
+      updateSendButtonState();
+      messageInput.focus();
+      const endPos = messageInput.value.length;
+      messageInput.setSelectionRange(endPos, endPos);
+    });
+
+    return btn;
+  }
+
+  /* ------------------------------------------------------------------------
      Message DOM Helpers
      ------------------------------------------------------------------------ */
 
@@ -517,11 +731,27 @@
     const row = document.createElement("div");
     row.className = "message-row user";
 
+    const content = document.createElement("div");
+    content.className = "message-content";
+
     const bubble = document.createElement("div");
     bubble.className = "message-bubble";
     bubble.textContent = text;
 
-    row.appendChild(bubble);
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    actions.appendChild(
+      createCopyActionButton(
+        () => ({ plainText: text, htmlText: null }),
+        "Copy prompt",
+        "Copy"
+      )
+    );
+    actions.appendChild(createEditActionButton(text));
+
+    content.appendChild(bubble);
+    content.appendChild(actions);
+    row.appendChild(content);
     messagesEl.appendChild(row);
     scrollToBottom(true);
   }
@@ -531,6 +761,9 @@
     row.className = "message-row assistant";
 
     const avatar = createAssistantAvatar();
+
+    const content = document.createElement("div");
+    content.className = "message-content";
 
     const bubble = document.createElement("div");
     bubble.className = "message-bubble markdown-body";
@@ -545,12 +778,33 @@
     }
     bubble.appendChild(indicator);
 
+    content.appendChild(bubble);
     row.appendChild(avatar);
-    row.appendChild(bubble);
+    row.appendChild(content);
     messagesEl.appendChild(row);
     scrollToBottom(true);
 
-    return { row, bubble };
+    return { row, content, bubble };
+  }
+
+  function attachAssistantCopyAction(contentEl, bubbleEl, rawMarkdownText) {
+    // Ensure we don't attach duplicate action bars
+    const existing = contentEl.querySelector(".message-actions");
+    if (existing) existing.remove();
+
+    const actions = document.createElement("div");
+    actions.className = "message-actions";
+    actions.appendChild(
+      createCopyActionButton(
+        () => ({
+          plainText: rawMarkdownText,
+          htmlText: buildCleanHtmlForCopy(bubbleEl),
+        }),
+        "Copy response",
+        "Copy"
+      )
+    );
+    contentEl.appendChild(actions);
   }
 
   function showErrorInBubble(bubble, message, onRetry) {
@@ -596,7 +850,13 @@
     updateSendButtonState();
   }
 
-  async function requestAssistantReply(userText, historySnapshot, targetRow, targetBubble) {
+  async function requestAssistantReply(
+    userText,
+    historySnapshot,
+    targetRow,
+    targetContent,
+    targetBubble
+  ) {
     isGenerating = true;
     activeController = new AbortController();
     updateSendButtonState();
@@ -690,6 +950,7 @@
       }
 
       renderMarkdown(targetBubble, accumulatedText);
+      attachAssistantCopyAction(targetContent, targetBubble, accumulatedText);
       conversation.push({ role: "user", text: userText });
       conversation.push({ role: "assistant", text: accumulatedText });
       scrollToBottom(false);
@@ -697,6 +958,7 @@
       if (error && error.name === "AbortError") {
         if (accumulatedText.trim()) {
           renderMarkdown(targetBubble, accumulatedText);
+          attachAssistantCopyAction(targetContent, targetBubble, accumulatedText);
           conversation.push({ role: "user", text: userText });
           conversation.push({ role: "assistant", text: accumulatedText });
         } else {
@@ -717,6 +979,8 @@
         if (isGenerating) return;
         targetBubble.classList.add("markdown-body");
         targetBubble.textContent = "";
+        const existingActions = targetContent.querySelector(".message-actions");
+        if (existingActions) existingActions.remove();
         const indicator = document.createElement("div");
         indicator.className = "typing-indicator";
         indicator.setAttribute("aria-label", "Assistant is typing");
@@ -726,7 +990,13 @@
           indicator.appendChild(dot);
         }
         targetBubble.appendChild(indicator);
-        requestAssistantReply(userText, historySnapshot, targetRow, targetBubble);
+        requestAssistantReply(
+          userText,
+          historySnapshot,
+          targetRow,
+          targetContent,
+          targetBubble
+        );
       });
     } finally {
       activeController = null;
@@ -747,8 +1017,8 @@
     const historySnapshot = conversation.slice();
     appendUserMessage(userText);
 
-    const { row, bubble } = appendAssistantPlaceholder();
-    requestAssistantReply(userText, historySnapshot, row, bubble);
+    const { row, content, bubble } = appendAssistantPlaceholder();
+    requestAssistantReply(userText, historySnapshot, row, content, bubble);
   }
 
   // Initial focus and button state
